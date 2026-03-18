@@ -1,7 +1,7 @@
 # 智能模型预测平台 - FastAPI 入口
 import uuid
 from pathlib import Path
-from fastapi import FastAPI, HTTPException, UploadFile, File, BackgroundTasks
+from fastapi import FastAPI, HTTPException, UploadFile, File, BackgroundTasks, Query
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -318,10 +318,10 @@ def search_knowledge(req: SearchRequest):
     return results
 
 
-# ---------- 智能助手 ----------
-async def chat_sse_generator(message: str, mode: str, project_uuids: list | None, history: list):
+# ---------- 智能助手（统一 RAG + 会话） ----------
+async def chat_sse_generator(message: str, session_id: str | None, project_uuids: list | None, history: list):
     try:
-        async for chunk in agent.chat_stream(message, mode, project_uuids, history):
+        async for chunk in agent.chat_stream(message, session_id=session_id, project_uuids=project_uuids, history=history):
             yield {"data": chunk}
     except Exception as e:
         yield {"data": json.dumps({"type": "error", "content": str(e)}) + "\n"}
@@ -330,19 +330,38 @@ async def chat_sse_generator(message: str, mode: str, project_uuids: list | None
 @app.post("/api/agent/chat")
 async def agent_chat(req: ChatRequest):
     return EventSourceResponse(
-        chat_sse_generator(req.message, req.mode, req.project_uuids, req.history)
+        chat_sse_generator(req.message, req.session_id, req.project_uuids, req.history)
     )
 
 
-@app.get("/api/agent/history")
-def get_agent_history():
-    return agent.get_history()
+@app.get("/api/agent/sessions")
+def list_agent_sessions():
+    return agent.list_sessions()
 
 
-@app.delete("/api/agent/history")
-def clear_agent_history():
-    agent.clear_history()
+@app.post("/api/agent/sessions")
+def create_agent_session():
+    return agent.create_session()
+
+
+@app.get("/api/agent/sessions/{session_id}")
+def get_agent_session(session_id: str):
+    s = agent.get_session(session_id)
+    if not s:
+        raise HTTPException(404, "会话不存在")
+    return s
+
+
+@app.delete("/api/agent/sessions/{session_id}")
+def delete_agent_session(session_id: str):
+    if not agent.delete_session(session_id):
+        raise HTTPException(404, "会话不存在")
     return {"ok": True}
+
+
+@app.get("/api/agent/history")
+def get_agent_history(session_id: str = Query(None)):
+    return agent.get_history(session_id)
 
 
 if __name__ == "__main__":

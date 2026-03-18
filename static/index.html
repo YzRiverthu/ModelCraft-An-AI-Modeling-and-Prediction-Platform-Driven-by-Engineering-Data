@@ -10,6 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/style.css">
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 </head>
 <body>
   <div class="app">
@@ -173,32 +174,31 @@
           </div>
         </section>
 
-        <!-- 智能助手 -->
+        <!-- 智能助手：左侧会话列表 + 右侧对话区 -->
         <section id="section-agent" class="page-section">
-          <div class="agent-section">
-            <div class="agent-mode">
-              <div class="agent-mode-options">
-                <label><input type="radio" name="agentMode" value="chat" checked><span>自由对话</span></label>
-                <label><input type="radio" name="agentMode" value="rag"><span>RAG 知识库问答</span></label>
-              </div>
-              <div id="ragProjectSelect" class="rag-select hidden">
-                <label>选择项目</label>
-                <select id="ragProjects" class="select"></select>
-              </div>
-            </div>
-            <div class="chat-container">
-              <div id="chatMessages" class="chat-messages">
-                <div id="chatWelcome" class="chat-welcome">
-                  <div class="welcome-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></div>
-                  <p>我是智能助手，可以回答技术问题或基于知识库进行问答。</p>
-                  <p>选择「自由对话」或「RAG 知识库问答」后，在下方输入消息即可。</p>
+          <div class="agent-layout">
+            <aside class="agent-sidebar">
+              <button type="button" class="btn btn-primary btn-new-chat" id="btnNewChat">
+                <span class="btn-new-chat-icon">+</span>
+                <span>新建会话</span>
+              </button>
+              <div class="agent-sessions-list" id="agentSessionsList"></div>
+            </aside>
+            <div class="agent-main">
+              <div class="chat-container">
+                <div id="chatMessages" class="chat-messages">
+                  <div id="chatWelcome" class="chat-welcome">
+                    <div class="welcome-icon agent-avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></div>
+                    <p>我是智能助手，所有问答都会结合知识库内容回复。</p>
+                    <p>在下方输入问题即可，我会自动检索相关文档并给出引用来源。</p>
+                  </div>
                 </div>
-              </div>
-              <div class="chat-input-wrap">
-                <textarea id="chatInput" class="chat-input" rows="2" placeholder="输入消息，按 Enter 发送..."></textarea>
-                <button type="button" class="btn btn-primary chat-send-btn" id="btnSendChat" title="发送">
-                  <svg class="send-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
-                </button>
+                <div class="chat-input-wrap">
+                  <textarea id="chatInput" class="chat-input" rows="2" placeholder="输入消息，按 Enter 发送..."></textarea>
+                  <button type="button" class="btn btn-primary chat-send-btn" id="btnSendChat" title="发送">
+                    <svg class="send-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+                  </button>
+                </div>
               </div>
             </div>
           </div>

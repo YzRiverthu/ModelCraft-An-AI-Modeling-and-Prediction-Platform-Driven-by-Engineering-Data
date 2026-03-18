@@ -1,5 +1,6 @@
 (function () {
   const API = '/api';
+  if (typeof marked !== 'undefined') marked.setOptions({ gfm: true, breaks: true });
   let currentTaskUuid = null;
   let currentTrainingId = null;
   let currentModelUuid = null;
@@ -39,11 +40,17 @@
     const nav = document.querySelector('.nav-item[data-page="' + pageId + '"]');
     if (section) section.classList.add('active');
     if (nav) nav.classList.add('active');
-    document.getElementById('pageTitle').textContent = pageTitles[pageId] || pageId;
+    const titleEl = document.getElementById('pageTitle');
+    if (titleEl) titleEl.textContent = pageTitles[pageId] || pageId;
     if (pageId === 'analysis') loadAnalysisCards();
     if (pageId === 'training') loadTaskList();
     if (pageId === 'models' && !currentModelUuid) loadModels();
     if (pageId === 'knowledge' && !currentProjectUuid) loadProjects();
+    if (pageId === 'agent') {
+      initAgentPage().catch(function (err) {
+        console.error('智能助手初始化失败:', err);
+      });
+    }
   }
 
   async function fetchJson(url, opts = {}) {
@@ -563,59 +570,227 @@
     loadProjects();
   });
 
-  // ---------- 智能助手 ----------
-  const ragProjectSelect = document.getElementById('ragProjectSelect');
-  const ragProjects = document.getElementById('ragProjects');
-  qsAll('input[name="agentMode"]').forEach(radio => on(radio, 'change', function () {
-    ragProjectSelect.classList.toggle('hidden', this.value !== 'rag');
-    if (this.value === 'rag') loadRagProjects();
-  }));
-
-  async function loadRagProjects() {
-    const list = await fetchJson(API + '/knowledge/projects');
-    ragProjects.innerHTML = '<option value="">选择项目</option>' + (list || []).map(p => '<option value="' + p.project_uuid + '">' + escapeHtml(p.name) + '</option>').join('');
-  }
-
-  on(document.getElementById('btnSendChat'), 'click', sendChat);
-  on(document.getElementById('chatInput'), 'keydown', function (e) {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
-  });
+  // ---------- 智能助手：会话 + 统一 RAG + Markdown + 引用 ----------
+  let currentSessionId = null;
 
   function hideChatWelcome() {
     const w = document.getElementById('chatWelcome');
     if (w) w.classList.add('hidden');
   }
 
+  async function initAgentPage() {
+    await loadAgentSessions();
+    if (!currentSessionId) await createNewSession();
+  }
+
+  async function loadAgentSessions() {
+    try {
+      const list = await fetchJson(API + '/agent/sessions');
+      const el = document.getElementById('agentSessionsList');
+      el.innerHTML = '';
+      (list || []).forEach(s => {
+        const item = document.createElement('div');
+        item.className = 'agent-session-item' + (s.session_id === currentSessionId ? ' active' : '');
+        item.dataset.sessionId = s.session_id;
+        item.innerHTML = `
+          <span class="agent-session-title">${escapeHtml(s.title || '新会话')}</span>
+          <button type="button" class="agent-session-delete" data-session-id="${s.session_id}" title="删除会话" aria-label="删除">×</button>
+        `;
+        el.appendChild(item);
+        on(item, 'click', function (e) {
+          if (e.target.classList.contains('agent-session-delete')) return;
+          switchSession(s.session_id);
+        });
+        const delBtn = item.querySelector('.agent-session-delete');
+        if (delBtn) on(delBtn, 'click', function (e) { e.stopPropagation(); deleteAgentSession(s.session_id); });
+      });
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+  async function createNewSession() {
+    const res = await fetchJson(API + '/agent/sessions', { method: 'POST', body: '{}' });
+    currentSessionId = res.session_id;
+    await loadAgentSessions();
+    renderChatMessages([]);
+  }
+
+  async function switchSession(sessionId) {
+    if (sessionId === currentSessionId) return;
+    currentSessionId = sessionId;
+    loadAgentSessions();
+    try {
+      const session = await fetchJson(API + '/agent/sessions/' + sessionId);
+      renderChatMessages(session.messages || []);
+      if ((session.messages || []).length > 0) hideChatWelcome();
+    } catch (e) {
+      renderChatMessages([]);
+    }
+  }
+
+  async function deleteAgentSession(sessionId) {
+    if (!confirm('确定删除该会话？')) return;
+    try {
+      await fetch(API + '/agent/sessions/' + sessionId, { method: 'DELETE' });
+      if (currentSessionId === sessionId) {
+        currentSessionId = null;
+        createNewSession();
+      } else {
+        loadAgentSessions();
+      }
+    } catch (e) {
+      alert('删除失败：' + e.message);
+    }
+  }
+
+  function renderChatMessages(messages) {
+    const container = document.getElementById('chatMessages');
+    const welcome = document.getElementById('chatWelcome');
+    container.querySelectorAll('.chat-msg-row').forEach(n => n.remove());
+    if (!messages || messages.length === 0) {
+      welcome.classList.remove('hidden');
+      return;
+    }
+    welcome.classList.add('hidden');
+    messages.forEach(m => {
+      const row = document.createElement('div');
+      row.className = 'chat-msg-row ' + m.role;
+      if (m.role === 'user') {
+        row.innerHTML = `
+          <div class="chat-msg-avatar user-avatar" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          </div>
+          <div class="chat-msg-content-wrap">
+            <div class="chat-msg user">${escapeHtml(m.content)}</div>
+          </div>
+        `;
+      } else {
+        const html = typeof marked !== 'undefined' ? marked.parse(m.content || '') : escapeHtml(m.content || '');
+        let refHtml = '';
+        if (m.sources && m.sources.length > 0) {
+          refHtml = `
+            <div class="chat-references">
+              <div class="chat-references-title">引用来源</div>
+              <ul class="chat-references-list">
+                ${m.sources.map((r, i) => `
+                  <li class="chat-ref-item">
+                    <span class="chat-ref-index">[${i + 1}]</span>
+                    <div class="chat-ref-body">
+                      <span class="chat-ref-doc">${escapeHtml(r.document_title || '')}</span>
+                      <span class="chat-ref-project">${escapeHtml(r.project_name || '')}</span>
+                      <p class="chat-ref-snippet">${escapeHtml((r.content_snippet || '').slice(0, 200))}${(r.content_snippet || '').length > 200 ? '…' : ''}</p>
+                    </div>
+                  </li>
+                `).join('')}
+              </ul>
+            </div>
+          `;
+        }
+        row.innerHTML = `
+          <div class="chat-msg-avatar assistant-avatar" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          </div>
+          <div class="chat-msg-content-wrap">
+            <div class="chat-msg assistant markdown-body">${html}</div>
+            ${refHtml}
+          </div>
+        `;
+      }
+      container.appendChild(row);
+    });
+    container.scrollTop = container.scrollHeight;
+  }
+
+  on(document.getElementById('btnNewChat'), 'click', createNewSession);
+  on(document.getElementById('btnSendChat'), 'click', sendChat);
+  on(document.getElementById('chatInput'), 'keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
+  });
+
   async function sendChat() {
     const input = document.getElementById('chatInput');
-    const msg = input.value.trim();
+    if (!input) {
+      console.warn('sendChat: chatInput 元素未找到，请确认当前在智能助手页面');
+      return;
+    }
+    const msg = (input.value || '').trim();
     if (!msg) return;
+    try {
+      if (!currentSessionId) {
+        try {
+          await createNewSession();
+        } catch (e) {
+          console.warn('创建会话失败，将不保存历史：', e);
+        }
+      }
+    } catch (e) {
+      console.error('sendChat init:', e);
+      alert('初始化失败：' + (e && e.message));
+      return;
+    }
     hideChatWelcome();
-    const mode = document.querySelector('input[name="agentMode"]:checked').value;
-    const projectUuids = mode === 'rag' && ragProjects.value ? [ragProjects.value] : null;
-    const history = await fetchJson(API + '/agent/history');
     const messages = document.getElementById('chatMessages');
-    const userDiv = document.createElement('div');
-    userDiv.className = 'chat-msg user';
-    userDiv.textContent = msg;
-    messages.appendChild(userDiv);
+    if (!messages) return;
+    const userRow = document.createElement('div');
+    userRow.className = 'chat-msg-row user';
+    userRow.innerHTML = `
+      <div class="chat-msg-avatar user-avatar" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+      </div>
+      <div class="chat-msg-content-wrap">
+        <div class="chat-msg user">${escapeHtml(msg)}</div>
+      </div>
+    `;
+    messages.appendChild(userRow);
     input.value = '';
-    const assistantDiv = document.createElement('div');
-    assistantDiv.className = 'chat-msg assistant';
-    assistantDiv.textContent = '...';
-    messages.appendChild(assistantDiv);
+
+    const assistantRow = document.createElement('div');
+    assistantRow.className = 'chat-msg-row assistant';
+    assistantRow.innerHTML = `
+      <div class="chat-msg-avatar assistant-avatar" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      </div>
+      <div class="chat-msg-content-wrap">
+        <div class="chat-msg assistant markdown-body">...</div>
+      </div>
+    `;
+    messages.appendChild(assistantRow);
+    const assistantContent = assistantRow.querySelector('.chat-msg.assistant');
+    const contentWrap = assistantRow.querySelector('.chat-msg-content-wrap');
     messages.scrollTop = messages.scrollHeight;
-    const body = JSON.stringify({ message: msg, mode, project_uuids: projectUuids, history: history || [] });
-    const r = await fetch(API + '/agent/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body
+
+    const body = JSON.stringify({
+      message: msg,
+      session_id: currentSessionId,
+      project_uuids: null
     });
+    let r;
+    try {
+      r = await fetch(API + '/agent/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body
+      });
+    } catch (e) {
+      console.error('发送请求失败:', e);
+      assistantContent.textContent = '发送失败：' + (e && e.message);
+      assistantContent.classList.remove('streaming');
+      return;
+    }
+    if (!r.ok) {
+      const errText = await r.text();
+      assistantContent.textContent = '请求失败 ' + r.status + (errText ? ': ' + errText.slice(0, 200) : '');
+      assistantContent.classList.remove('streaming');
+      return;
+    }
     const reader = r.body.getReader();
     const decoder = new TextDecoder();
     let full = '';
     let buffer = '';
-    assistantDiv.textContent = '';
+    let sources = [];
+    assistantContent.textContent = '';
+    assistantContent.classList.add('streaming');
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
@@ -627,14 +802,40 @@
           try {
             const data = JSON.parse(line.slice(6));
             if (data.type === 'token' && data.content) full += data.content;
-            if (data.type === 'error') full += '\n错误：' + data.content;
+            if (data.type === 'error') full += (full ? '\n' : '') + '错误：' + data.content;
+            if (data.type === 'done' && data.sources) sources = data.sources || [];
           } catch (_) {}
         }
       }
-      assistantDiv.textContent = full || '...';
+      const html = typeof marked !== 'undefined' ? marked.parse(full || '...') : escapeHtml(full || '...');
+      assistantContent.innerHTML = html;
       messages.scrollTop = messages.scrollHeight;
     }
-    assistantDiv.textContent = full || '(无回复)';
+    assistantContent.classList.remove('streaming');
+    const finalHtml = typeof marked !== 'undefined' ? marked.parse(full || '(无回复)') : escapeHtml(full || '(无回复)');
+    assistantContent.innerHTML = finalHtml;
+
+    if (sources.length > 0) {
+      const refBlock = document.createElement('div');
+      refBlock.className = 'chat-references';
+      refBlock.innerHTML = `
+        <div class="chat-references-title">引用来源</div>
+        <ul class="chat-references-list">
+          ${sources.map((r, i) => `
+            <li class="chat-ref-item">
+              <span class="chat-ref-index">[${i + 1}]</span>
+              <div class="chat-ref-body">
+                <span class="chat-ref-doc">${escapeHtml(r.document_title || '')}</span>
+                <span class="chat-ref-project">${escapeHtml(r.project_name || '')}</span>
+                <p class="chat-ref-snippet">${escapeHtml((r.content_snippet || '').slice(0, 200))}${(r.content_snippet || '').length > 200 ? '…' : ''}</p>
+              </div>
+            </li>
+          `).join('')}
+        </ul>
+      `;
+      contentWrap.appendChild(refBlock);
+    }
+    messages.scrollTop = messages.scrollHeight;
   }
 
   // ---------- 导航 ----------

@@ -138,9 +138,9 @@ class SearchResult(BaseModel):
 # ---------- 智能助手 ----------
 class ChatRequest(BaseModel):
     message: str
-    mode: str = "chat"  # chat | rag
-    project_uuids: Optional[List[str]] = None
-    history: List[dict] = []
+    session_id: Optional[str] = None  # 有则用会话历史并追加到该会话
+    project_uuids: Optional[List[str]] = None  # 为空时检索全部知识库
+    history: List[dict] = []  # 兼容：无 session_id 时使用
 
 
 class TaskInfo(BaseModel):
