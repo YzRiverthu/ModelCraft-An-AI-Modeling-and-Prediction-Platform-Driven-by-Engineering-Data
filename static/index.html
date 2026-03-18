@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>智能模型预测平台</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="logo">
+        <span class="logo-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+        </span>
+        <span class="logo-text">智能预测平台</span>
+      </div>
+      <nav class="nav">
+        <a href="#" class="nav-item active" data-page="analysis">
+          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 16v-5M12 16v-9M17 16V7"/></svg></span>
+          <span>数据分析</span>
+        </a>
+        <a href="#" class="nav-item" data-page="training">
+          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg></span>
+          <span>模型训练</span>
+        </a>
+        <a href="#" class="nav-item" data-page="models">
+          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96L12 12.01l8.73-5.05M12 22.08V12"/></svg></span>
+          <span>我的模型</span>
+        </a>
+        <a href="#" class="nav-item" data-page="knowledge">
+          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M8 7h8M8 11h8"/></svg></span>
+          <span>知识库</span>
+        </a>
+        <a href="#" class="nav-item" data-page="agent">
+          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+          <span>智能助手</span>
+        </a>
+      </nav>
+    </aside>
+    <main class="main">
+      <header class="header">
+        <div class="header-left">
+          <h1 class="page-title" id="pageTitle">数据分析</h1>
+        </div>
+        <button type="button" class="theme-toggle" id="themeToggle" title="切换日/夜模式" aria-label="主题切换">
+          <span class="theme-icon theme-icon-moon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></span>
+          <span class="theme-icon theme-icon-sun hidden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg></span>
+        </button>
+      </header>
+      <div class="content">
+        <!-- 数据分析：横向卡片列表 -->
+        <section id="section-analysis" class="page-section active">
+          <div class="cards-toolbar">
+            <button type="button" class="btn btn-primary" id="btnNewCard">新建分析卡片</button>
+          </div>
+          <div class="analysis-cards-list" id="analysisCardsGrid"></div>
+          <div id="analysisEmpty" class="empty-state hidden">暂无分析卡片，点击「新建分析卡片」创建</div>
+        </section>
+
+        <!-- 模型训练 -->
+        <section id="section-training" class="page-section">
+          <div class="training-flow">
+            <div class="flow-step">
+              <h3>1. 上传数据</h3>
+              <div class="upload-zone" id="uploadZone">
+                <input type="file" id="dataFile" accept=".csv,.xlsx,.xls" class="hidden">
+                <p>拖拽文件到此处，或<label for="dataFile" class="link">选择文件</label></p>
+                <p class="upload-hint">支持 CSV、Excel，建议 ≥100 条数据</p>
+              </div>
+              <div id="dataPreview" class="data-preview hidden">
+                <p><strong>已加载：</strong><span id="previewTaskId"></span>，共 <span id="previewRowCount"></span> 行</p>
+                <div class="preview-table-wrap">
+                  <table class="preview-table" id="previewTable"></table>
+                </div>
+              </div>
+            </div>
+            <div class="flow-step">
+              <h3>2. 选择特征与目标</h3>
+              <div id="columnSelect" class="column-select hidden">
+                <div class="col-groups">
+                  <div>
+                    <label>输入特征 (X)</label>
+                    <div id="featureCheckboxes" class="checkbox-group"></div>
+                  </div>
+                  <div>
+                    <label>输出目标 (Y)</label>
+                    <div id="targetCheckboxes" class="checkbox-group"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="flow-step">
+              <h3>3. 选择模型并训练</h3>
+              <div class="model-select-row">
+                <select id="modelSelect" class="select"></select>
+                <button type="button" class="btn btn-primary" id="btnStartTrain">开始训练</button>
+              </div>
+              <div id="trainProgress" class="train-progress hidden">
+                <p class="status" id="trainStatus">训练中...</p>
+                <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+              </div>
+              <div id="trainResult" class="train-result hidden">
+                <p class="metrics" id="trainMetrics"></p>
+                <button type="button" class="btn btn-secondary" id="btnSaveModel">保存为模型卡片</button>
+              </div>
+            </div>
+          </div>
+          <div class="task-list-wrap">
+            <h3>任务列表</h3>
+            <div id="taskList" class="task-list"></div>
+          </div>
+        </section>
+
+        <!-- 我的模型 -->
+        <section id="section-models" class="page-section">
+          <div id="modelsGrid" class="cards-grid"></div>
+          <div id="modelsEmpty" class="empty-state">暂无已保存模型</div>
+        </section>
+
+        <!-- 模型详情（弹层/子视图） -->
+        <section id="section-model-detail" class="page-section hidden">
+          <div class="detail-header">
+            <button type="button" class="btn btn-ghost" id="btnBackModels">← 返回列表</button>
+            <h2 id="modelDetailName"></h2>
+          </div>
+          <div class="model-detail-body">
+            <div class="detail-metrics" id="modelDetailMetrics"></div>
+            <div class="predict-section">
+              <h3>单条预测</h3>
+              <div id="singlePredictForm" class="predict-form"></div>
+              <div class="predict-actions">
+                <button type="button" class="btn btn-primary" id="btnSinglePredict">预测</button>
+              </div>
+              <div id="singlePredictResult" class="predict-result hidden"></div>
+            </div>
+            <div class="batch-predict-section">
+              <h3>批量预测</h3>
+              <input type="file" id="batchPredictFile" accept=".csv,.xlsx,.xls" class="hidden">
+              <label for="batchPredictFile" class="btn btn-secondary">上传 CSV/Excel</label>
+              <div id="batchPredictResult" class="batch-result hidden"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 知识库 -->
+        <section id="section-knowledge" class="page-section">
+          <div class="knowledge-toolbar">
+            <button type="button" class="btn btn-primary" id="btnNewProject">新建项目</button>
+          </div>
+          <div id="projectList" class="project-list"></div>
+          <div id="projectDetail" class="project-detail hidden">
+            <div class="project-detail-header">
+              <button type="button" class="btn btn-ghost" id="btnBackProjects">← 返回</button>
+              <h2 id="projectDetailName"></h2>
+            </div>
+            <div class="doc-upload">
+              <input type="file" id="docFile" accept=".pdf,.txt" multiple class="hidden">
+              <label for="docFile" class="btn btn-secondary">上传 PDF/TXT 文档</label>
+            </div>
+            <ul id="docList" class="doc-list"></ul>
+          </div>
+          <div class="search-box">
+            <h3>知识检索</h3>
+            <input type="text" id="knowledgeQuery" class="input" placeholder="输入关键词检索...">
+            <button type="button" class="btn btn-primary" id="btnKnowledgeSearch">检索</button>
+            <div id="searchResults" class="search-results"></div>
+          </div>
+        </section>
+
+        <!-- 智能助手 -->
+        <section id="section-agent" class="page-section">
+          <div class="agent-section">
+            <div class="agent-mode">
+              <div class="agent-mode-options">
+                <label><input type="radio" name="agentMode" value="chat" checked><span>自由对话</span></label>
+                <label><input type="radio" name="agentMode" value="rag"><span>RAG 知识库问答</span></label>
+              </div>
+              <div id="ragProjectSelect" class="rag-select hidden">
+                <label>选择项目</label>
+                <select id="ragProjects" class="select"></select>
+              </div>
+            </div>
+            <div class="chat-container">
+              <div id="chatMessages" class="chat-messages">
+                <div id="chatWelcome" class="chat-welcome">
+                  <div class="welcome-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></div>
+                  <p>我是智能助手，可以回答技术问题或基于知识库进行问答。</p>
+                  <p>选择「自由对话」或「RAG 知识库问答」后，在下方输入消息即可。</p>
+                </div>
+              </div>
+              <div class="chat-input-wrap">
+                <textarea id="chatInput" class="chat-input" rows="2" placeholder="输入消息，按 Enter 发送..."></textarea>
+                <button type="button" class="btn btn-primary chat-send-btn" id="btnSendChat" title="发送">
+                  <svg class="send-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- 分析卡片编辑弹窗 -->
+  <div id="cardModal" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 id="cardModalTitle">新建分析卡片</h3>
+        <button type="button" class="modal-close" id="cardModalClose">×</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="cardId">
+        <div class="form-group">
+          <label>标题</label>
+          <input type="text" id="cardTitle" class="input" placeholder="卡片标题">
+        </div>
+        <div class="form-group">
+          <label>图注</label>
+          <input type="text" id="cardCaption" class="input" placeholder="图注说明">
+        </div>
+        <div class="form-group">
+          <label>分析图片</label>
+          <input type="file" id="cardImage" accept=".png,.jpg,.jpeg,.webp" class="hidden">
+          <div class="image-upload-row">
+            <label for="cardImage" class="btn btn-secondary">选择图片</label>
+            <span id="cardImageUrl" class="url-display"></span>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>分析文本</label>
+          <textarea id="cardAnalysis" class="input textarea" placeholder="分析内容"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" id="cardModalCancel">取消</button>
+        <button type="button" class="btn btn-primary" id="cardModalSave">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 新建项目弹窗 -->
+  <div id="projectModal" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>新建知识库项目</h3>
+        <button type="button" class="modal-close" id="projectModalClose">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>项目名称</label>
+          <input type="text" id="projectName" class="input" placeholder="项目名称">
+        </div>
+        <div class="form-group">
+          <label>描述</label>
+          <textarea id="projectDesc" class="input textarea" placeholder="项目描述"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" id="projectModalCancel">取消</button>
+        <button type="button" class="btn btn-primary" id="projectModalSave">创建</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 保存模型弹窗 -->
+  <div id="saveModelModal" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>保存模型</h3>
+        <button type="button" class="modal-close" id="saveModelModalClose">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>模型名称</label>
+          <input type="text" id="saveModelName" class="input" placeholder="例如：工艺参数优化模型 v1">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" id="saveModelModalCancel">取消</button>
+        <button type="button" class="btn btn-primary" id="saveModelModalSave">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 图片查看弹层 -->
+  <div id="imageViewerModal" class="image-viewer-modal hidden">
+    <div class="image-viewer-backdrop"></div>
+    <div class="image-viewer-content">
+      <button type="button" class="image-viewer-close" id="imageViewerClose" aria-label="关闭">×</button>
+      <p class="image-viewer-title" id="imageViewerTitle"></p>
+      <img id="imageViewerImg" src="" alt="" class="image-viewer-img">
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
