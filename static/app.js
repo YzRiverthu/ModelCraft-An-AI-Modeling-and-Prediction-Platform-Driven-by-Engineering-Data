@@ -29,6 +29,8 @@
     agent: '智能助手'
   };
 
+  const AGENT_LAST_SESSION_KEY = 'agentLastSessionId';
+
   function qs(sel, el = document) { return el.querySelector(sel); }
   function qsAll(sel, el = document) { return el.querySelectorAll(sel); }
   function on(el, ev, fn) { el && el.addEventListener(ev, fn); }
@@ -117,6 +119,22 @@
     const div = document.createElement('div');
     div.textContent = s;
     return div.innerHTML;
+  }
+
+  function shortTaskId(uuid) {
+    if (!uuid) return '';
+    if (uuid.length <= 14) return uuid;
+    return uuid.slice(0, 8) + '…';
+  }
+
+  function formatTaskStatus(t) {
+    const st = (t.status || '').toLowerCase();
+    const p = typeof t.progress === 'number' ? t.progress : 0;
+    if (st === 'idle') return '未训练';
+    if (st === 'running') return '训练中 ' + Math.round(p * 100) + '%';
+    if (st === 'completed') return '已完成';
+    if (st === 'failed') return '训练失败';
+    return st ? st : '—';
   }
 
   function openImageViewer(src, title) {
@@ -692,12 +710,15 @@
     try {
       const tasks = await fetchJson(API + '/tasks');
       const el = document.getElementById('taskList');
-      el.innerHTML = (tasks || []).map(t => `
+      el.innerHTML = (tasks || []).map(t => {
+        const id = t.task_uuid || '';
+        const label = shortTaskId(id) + '（' + (t.row_count || 0) + ' 行）';
+        return `
         <div class="task-item">
-          <span>${escapeHtml(t.task_uuid)} (${t.row_count || 0} 行)</span>
-          <span class="status">${escapeHtml(t.status)} ${(t.progress * 100).toFixed(0)}%</span>
-        </div>
-      `).join('') || '<p class="empty-state">暂无任务</p>';
+          <span class="task-item-main" title="${escapeHtml(id)}">${escapeHtml(label)}</span>
+          <span class="status task-status-badge task-status-badge--${escapeHtml((t.status || 'idle').toLowerCase())}">${escapeHtml(formatTaskStatus(t))}</span>
+        </div>`;
+      }).join('') || '<p class="empty-state">暂无任务</p>';
     } catch (e) {
       document.getElementById('taskList').innerHTML = '<p class="empty-state">加载失败</p>';
     }
@@ -916,21 +937,53 @@
   }
 
   async function initAgentPage() {
-    await loadAgentSessions();
-    if (!currentSessionId) await createNewSession();
+    const savedSessionId = localStorage.getItem(AGENT_LAST_SESSION_KEY);
+    let list = [];
+    try {
+      list = await fetchJson(API + '/agent/sessions');
+    } catch (e) {
+      console.error('加载会话列表失败:', e);
+    }
+    if (savedSessionId && (list || []).some(s => s.session_id === savedSessionId)) {
+      currentSessionId = savedSessionId;
+    } else if (list && list.length > 0) {
+      currentSessionId = list[0].session_id;
+      localStorage.setItem(AGENT_LAST_SESSION_KEY, currentSessionId);
+    } else {
+      currentSessionId = null;
+    }
+    await loadAgentSessions(list);
+    if (currentSessionId) {
+      try {
+        const session = await fetchJson(API + '/agent/sessions/' + currentSessionId);
+        renderChatMessages(session.messages || []);
+        if ((session.messages || []).length > 0) hideChatWelcome();
+      } catch (e) {
+        console.error(e);
+        currentSessionId = null;
+        localStorage.removeItem(AGENT_LAST_SESSION_KEY);
+        await createNewSession();
+      }
+    } else {
+      await createNewSession();
+    }
   }
 
-  async function loadAgentSessions() {
+  async function loadAgentSessions(prefetchedList) {
     try {
-      const list = await fetchJson(API + '/agent/sessions');
+      const list = prefetchedList != null ? prefetchedList : await fetchJson(API + '/agent/sessions');
       const el = document.getElementById('agentSessionsList');
       el.innerHTML = '';
       (list || []).forEach(s => {
         const item = document.createElement('div');
         item.className = 'agent-session-item' + (s.session_id === currentSessionId ? ' active' : '');
         item.dataset.sessionId = s.session_id;
+        const cnt = typeof s.message_count === 'number' ? s.message_count : 0;
         item.innerHTML = `
-          <span class="agent-session-title">${escapeHtml(s.title || '新会话')}</span>
+          <div class="agent-session-body">
+            <span class="agent-session-title">${escapeHtml(s.title || '新会话')}</span>
+            <span class="agent-session-meta">${cnt > 0 ? cnt + ' 条消息' : '空会话'}</span>
+          </div>
           <button type="button" class="agent-session-delete" data-session-id="${s.session_id}" title="删除会话" aria-label="删除">×</button>
         `;
         el.appendChild(item);
@@ -941,14 +994,17 @@
         const delBtn = item.querySelector('.agent-session-delete');
         if (delBtn) on(delBtn, 'click', function (e) { e.stopPropagation(); deleteAgentSession(s.session_id); });
       });
+      return list || [];
     } catch (e) {
       console.error(e);
+      return [];
     }
   }
 
   async function createNewSession() {
     const res = await fetchJson(API + '/agent/sessions', { method: 'POST', body: '{}' });
     currentSessionId = res.session_id;
+    localStorage.setItem(AGENT_LAST_SESSION_KEY, currentSessionId);
     await loadAgentSessions();
     renderChatMessages([]);
   }
@@ -956,7 +1012,8 @@
   async function switchSession(sessionId) {
     if (sessionId === currentSessionId) return;
     currentSessionId = sessionId;
-    loadAgentSessions();
+    localStorage.setItem(AGENT_LAST_SESSION_KEY, sessionId);
+    await loadAgentSessions();
     try {
       const session = await fetchJson(API + '/agent/sessions/' + sessionId);
       renderChatMessages(session.messages || []);
@@ -972,9 +1029,10 @@
       await fetch(API + '/agent/sessions/' + sessionId, { method: 'DELETE' });
       if (currentSessionId === sessionId) {
         currentSessionId = null;
-        createNewSession();
+        localStorage.removeItem(AGENT_LAST_SESSION_KEY);
+        await createNewSession();
       } else {
-        loadAgentSessions();
+        await loadAgentSessions();
       }
     } catch (e) {
       alert('删除失败：' + e.message);
@@ -1173,6 +1231,7 @@
       contentWrap.appendChild(refBlock);
     }
     messages.scrollTop = messages.scrollHeight;
+    loadAgentSessions().catch(function () {});
   }
 
   // ---------- 导航 ----------

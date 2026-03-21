@@ -2,12 +2,52 @@
 from typing import List, Optional, AsyncGenerator, Dict, Any
 import json
 import uuid
+from datetime import datetime
+from pathlib import Path
 
-from server.config import LLM_API_KEY, LLM_BASE_URL, LLM_MODEL
+from server.config import LLM_API_KEY, LLM_BASE_URL, LLM_MODEL, DATA_DIR, ensure_dirs
 from server.rag_engine import retrieve, build_rag_prompt
 
-# 会话存储：session_id -> { "title": str, "messages": [ {role, content, sources} ] }
+# 会话存储：session_id -> { title, messages, updated_at }；持久化到 data/agent_sessions.json
+AGENT_SESSIONS_FILE: Path = DATA_DIR / "agent_sessions.json"
 _sessions: Dict[str, dict] = {}
+
+
+def _persist_sessions() -> None:
+    ensure_dirs()
+    tmp = AGENT_SESSIONS_FILE.with_suffix(".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"sessions": _sessions}, f, ensure_ascii=False, indent=2)
+    tmp.replace(AGENT_SESSIONS_FILE)
+
+
+def _load_sessions() -> None:
+    global _sessions
+    ensure_dirs()
+    if not AGENT_SESSIONS_FILE.exists():
+        return
+    try:
+        with open(AGENT_SESSIONS_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        raw = data.get("sessions", {})
+        now = datetime.now().isoformat()
+        _sessions = {}
+        for sid, sess in raw.items():
+            if not isinstance(sess, dict):
+                continue
+            msgs = sess.get("messages", [])
+            if not isinstance(msgs, list):
+                msgs = []
+            _sessions[sid] = {
+                "title": sess.get("title", "新会话"),
+                "messages": msgs,
+                "updated_at": sess.get("updated_at") or now,
+            }
+    except Exception:
+        _sessions = {}
+
+
+_load_sessions()
 
 
 def _ensure_session(session_id: Optional[str]) -> Optional[str]:
@@ -15,23 +55,32 @@ def _ensure_session(session_id: Optional[str]) -> Optional[str]:
         return None
     if session_id in _sessions:
         return session_id
-    _sessions[session_id] = {"title": "新会话", "messages": []}
+    now = datetime.now().isoformat()
+    _sessions[session_id] = {"title": "新会话", "messages": [], "updated_at": now}
+    _persist_sessions()
     return session_id
 
 
 def list_sessions() -> List[dict]:
-    """返回所有会话，按最后一条消息时间排序（简化：按消息数量）"""
+    """返回所有会话，按最近活动时间倒序。"""
     items = [
-        {"session_id": sid, "title": data["title"], "message_count": len(data["messages"])}
+        {
+            "session_id": sid,
+            "title": data.get("title", "新会话"),
+            "message_count": len(data.get("messages", [])),
+            "updated_at": data.get("updated_at", ""),
+        }
         for sid, data in _sessions.items()
     ]
-    items.sort(key=lambda x: -x["message_count"])
+    items.sort(key=lambda x: x.get("updated_at") or "", reverse=True)
     return items
 
 
 def create_session() -> dict:
     sid = str(uuid.uuid4())
-    _sessions[sid] = {"title": "新会话", "messages": []}
+    now = datetime.now().isoformat()
+    _sessions[sid] = {"title": "新会话", "messages": [], "updated_at": now}
+    _persist_sessions()
     return {"session_id": sid, "title": _sessions[sid]["title"]}
 
 
@@ -42,6 +91,7 @@ def get_session(session_id: str) -> Optional[dict]:
 def delete_session(session_id: str) -> bool:
     if session_id in _sessions:
         del _sessions[session_id]
+        _persist_sessions()
         return True
     return False
 
@@ -61,9 +111,11 @@ def _append_to_session(session_id: str, role: str, content: str, sources: Option
         "content": content,
         "sources": sources or []
     })
+    _sessions[session_id]["updated_at"] = datetime.now().isoformat()
     # 用首条用户消息作为会话标题
     if role == "user" and len(_sessions[session_id]["messages"]) == 1:
         _sessions[session_id]["title"] = (content[:30] + "…") if len(content) > 30 else content
+    _persist_sessions()
 
 
 async def chat_stream(

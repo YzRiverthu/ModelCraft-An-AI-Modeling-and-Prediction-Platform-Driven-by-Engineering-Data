@@ -154,7 +154,9 @@
             </div>
           </div>
           <div class="task-list-wrap">
-            <h3>任务列表</h3>
+            <div class="task-list-header">
+              <h3>任务列表</h3>
+            </div>
             <div id="taskList" class="task-list"></div>
           </div>
         </section>
@@ -219,6 +221,9 @@
         <section id="section-agent" class="page-section">
           <div class="agent-layout">
             <aside class="agent-sidebar">
+              <div class="agent-sidebar-head">
+                <p class="agent-sidebar-title">会话</p>
+              </div>
               <button type="button" class="btn btn-primary btn-new-chat" id="btnNewChat">
                 <span class="btn-new-chat-icon">+</span>
                 <span>新建会话</span>
@@ -235,7 +240,7 @@
                   </div>
                 </div>
                 <div class="chat-input-wrap">
-                  <textarea id="chatInput" class="chat-input" rows="2" placeholder="输入消息，按 Enter 发送..."></textarea>
+                  <textarea id="chatInput" class="chat-input" rows="2" placeholder="输入问题… Enter 发送，Shift+Enter 换行"></textarea>
                   <button type="button" class="btn btn-primary chat-send-btn" id="btnSendChat" title="发送">
                     <svg class="send-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
                   </button>
