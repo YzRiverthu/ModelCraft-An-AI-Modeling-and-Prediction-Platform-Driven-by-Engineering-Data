@@ -68,47 +68,88 @@
         <section id="section-training" class="page-section">
           <div class="training-flow">
             <div class="flow-step">
-              <h3>1. 上传数据</h3>
-              <div class="upload-zone" id="uploadZone">
-                <input type="file" id="dataFile" accept=".csv,.xlsx,.xls" class="hidden">
-                <p>拖拽文件到此处，或<label for="dataFile" class="link">选择文件</label></p>
-                <p class="upload-hint">支持 CSV、Excel，建议 ≥100 条数据</p>
-              </div>
-              <div id="dataPreview" class="data-preview hidden">
-                <p><strong>已加载：</strong><span id="previewTaskId"></span>，共 <span id="previewRowCount"></span> 行</p>
-                <div class="preview-table-wrap">
-                  <table class="preview-table" id="previewTable"></table>
+              <h3 class="flow-step-title"><span class="flow-step-num">1</span>上传数据</h3>
+              <div class="flow-step-card">
+                <div class="upload-zone" id="uploadZone">
+                  <input type="file" id="dataFile" accept=".csv,.xlsx,.xls" class="hidden">
+                  <div class="upload-zone-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  </div>
+                  <p class="upload-zone-text">拖拽文件到此处，或 <label for="dataFile" class="link">选择文件</label></p>
+                  <p class="upload-hint">支持 CSV、Excel；样本量越大，泛化通常越好</p>
+                </div>
+                <div id="dataPreview" class="data-preview hidden">
+                  <p class="preview-meta"><strong>已加载</strong> <code id="previewTaskId" class="task-id-code"></code> · 共 <span id="previewRowCount"></span> 行</p>
+                  <div class="preview-table-wrap">
+                    <table class="preview-table" id="previewTable"></table>
+                  </div>
                 </div>
               </div>
             </div>
             <div class="flow-step">
-              <h3>2. 选择特征与目标</h3>
-              <div id="columnSelect" class="column-select hidden">
+              <h3 class="flow-step-title"><span class="flow-step-num">2</span>选择特征与目标</h3>
+              <div id="columnSelect" class="column-select flow-step-card hidden">
+                <div class="column-select-intro">
+                  <h4 class="column-select-heading">配置变量角色</h4>
+                  <p class="column-select-hint">左侧勾选<strong>自变量</strong>（输入特征 X），右侧勾选<strong>因变量</strong>（预测目标 Y）。同一列不能同时作为 X 与 Y。</p>
+                </div>
                 <div class="col-groups">
-                  <div>
-                    <label>输入特征 (X)</label>
-                    <div id="featureCheckboxes" class="checkbox-group"></div>
+                  <div class="col-panel col-panel--features">
+                    <div class="col-panel-head">
+                      <span class="col-panel-badge col-panel-badge--x">X</span>
+                      <div class="col-panel-head-text">
+                        <span class="col-panel-title">输入特征</span>
+                        <span class="col-panel-sub">自变量 · 已知或可测的工艺/环境量</span>
+                      </div>
+                    </div>
+                    <div id="featureCheckboxes" class="checkbox-group checkbox-group--pills"></div>
                   </div>
-                  <div>
-                    <label>输出目标 (Y)</label>
-                    <div id="targetCheckboxes" class="checkbox-group"></div>
+                  <div class="col-panel col-panel--targets">
+                    <div class="col-panel-head">
+                      <span class="col-panel-badge col-panel-badge--y">Y</span>
+                      <div class="col-panel-head-text">
+                        <span class="col-panel-title">输出目标</span>
+                        <span class="col-panel-sub">因变量 · 希望模型预测的指标</span>
+                      </div>
+                    </div>
+                    <div id="targetCheckboxes" class="checkbox-group checkbox-group--pills"></div>
                   </div>
                 </div>
               </div>
             </div>
             <div class="flow-step">
-              <h3>3. 选择模型并训练</h3>
-              <div class="model-select-row">
-                <select id="modelSelect" class="select"></select>
-                <button type="button" class="btn btn-primary" id="btnStartTrain">开始训练</button>
-              </div>
-              <div id="trainProgress" class="train-progress hidden">
-                <p class="status" id="trainStatus">训练中...</p>
-                <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
-              </div>
-              <div id="trainResult" class="train-result hidden">
-                <p class="metrics" id="trainMetrics"></p>
-                <button type="button" class="btn btn-secondary" id="btnSaveModel">保存为模型卡片</button>
+              <h3 class="flow-step-title"><span class="flow-step-num">3</span>选择模型并训练</h3>
+              <div class="flow-step-card flow-step-card--train">
+                <div class="model-select-row">
+                  <select id="modelSelect" class="hidden" aria-hidden="true" tabindex="-1"></select>
+                  <div class="model-picker" id="modelPicker">
+                    <button type="button" class="model-picker-trigger" id="modelPickerTrigger" aria-haspopup="listbox" aria-expanded="false">
+                      <span class="model-picker-trigger-main">
+                        <span class="model-picker-trigger-label" id="modelPickerTriggerLabel">选择模型</span>
+                        <span class="model-picker-trigger-sub" id="modelPickerTriggerSub">悬停列表项可查看适用场景</span>
+                      </span>
+                      <span class="model-picker-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></span>
+                    </button>
+                    <div class="model-picker-dropdown hidden" id="modelPickerDropdown" role="presentation">
+                      <div class="model-picker-inner">
+                        <ul class="model-picker-list" id="modelPickerList" role="listbox"></ul>
+                        <div class="model-picker-aside">
+                          <p class="model-picker-aside-hint" id="modelPickerAsideHint">将光标移到左侧模型上，查看多输入/多输出说明与选型建议</p>
+                          <div class="model-picker-aside-body hidden" id="modelPickerAsideBody"></div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <button type="button" class="btn btn-primary btn-train-start" id="btnStartTrain">开始训练</button>
+                </div>
+                <div id="trainProgress" class="train-progress hidden">
+                  <p class="status" id="trainStatus">训练中...</p>
+                  <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+                </div>
+                <div id="trainResult" class="train-result hidden">
+                  <p class="metrics" id="trainMetrics"></p>
+                  <button type="button" class="btn btn-secondary" id="btnSaveModel">保存为模型卡片</button>
+                </div>
               </div>
             </div>
           </div>

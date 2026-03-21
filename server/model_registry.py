@@ -134,6 +134,10 @@ def predict_single(model_uuid: str, inputs: dict) -> dict:
         pred = [float(x) for x in pred]
     else:
         pred = pred[0].tolist()
+    if len(pred) != len(targets):
+        raise ValueError(
+            f"模型输出维度({len(pred)})与输出列数({len(targets)})不一致，请使用多输出配置重新训练并保存模型。"
+        )
     return {t: pred[i] for i, t in enumerate(targets)}
 
 

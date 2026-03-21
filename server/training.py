@@ -14,6 +14,7 @@ from sklearn.neighbors import KNeighborsRegressor
 from sklearn.neural_network import MLPRegressor
 from sklearn.model_selection import train_test_split
 from sklearn.metrics import r2_score, mean_absolute_error, mean_squared_error
+from sklearn.multioutput import MultiOutputRegressor
 
 from server.config import TASKS_DIR, ensure_dirs
 from server.data_processor import (
@@ -134,21 +135,29 @@ def run_training(
         if col not in df.columns:
             raise ValueError(f"列不存在: {col}")
     X = df[feature_columns].copy()
-    y = df[target_columns]
+    y = df[target_columns].copy()
     for c in X.columns:
         X[c] = pd.to_numeric(X[c], errors="coerce").fillna(0)
     X = X.astype(np.float64)
-    if y.shape[1] == 1:
-        y_flat = y.iloc[:, 0]
-    else:
-        y_flat = y.iloc[:, 0]
+    for c in y.columns:
+        y[c] = pd.to_numeric(y[c], errors="coerce").fillna(0)
+    y = y.astype(np.float64)
+    n_targets = len(target_columns)
     train_ix, test_ix = train_test_split(np.arange(len(df)), test_size=1 - train_ratio, random_state=42)
     val_size = val_ratio / (train_ratio + val_ratio)
     train_ix, val_ix = train_test_split(train_ix, test_size=val_size, random_state=42)
     X_train, X_val, X_test = X.iloc[train_ix], X.iloc[val_ix], X.iloc[test_ix]
-    y_train = y_flat.iloc[train_ix]
-    y_val = y_flat.iloc[val_ix]
-    y_test = y_flat.iloc[test_ix]
+    y_train = y.iloc[train_ix]
+    y_val = y.iloc[val_ix]
+    y_test = y.iloc[test_ix]
+    if n_targets == 1:
+        y_train_arr = y_train.iloc[:, 0].values
+        y_val_arr = y_val.iloc[:, 0].values
+        y_test_arr = y_test.iloc[:, 0].values
+    else:
+        y_train_arr = y_train.values
+        y_val_arr = y_val.values
+        y_test_arr = y_test.values
     from sklearn.preprocessing import StandardScaler
     scaler = StandardScaler()
     X_train_s = scaler.fit_transform(X_train)
@@ -158,14 +167,18 @@ def run_training(
     if not meta or meta["model"] is None:
         raise ValueError(f"未知模型: {model_name}")
     params = {**meta["params"], **hyperparams}
-    model = meta["model"](**params)
+    base_estimator = meta["model"](**params)
+    if n_targets > 1:
+        model = MultiOutputRegressor(base_estimator)
+    else:
+        model = base_estimator
     try:
-        model.fit(X_train_s, y_train)
+        model.fit(X_train_s, y_train_arr)
         _training_status[training_id]["progress"] = 0.9
         y_pred = model.predict(X_test_s)
-        r2 = r2_score(y_test, y_pred)
-        mae = mean_absolute_error(y_test, y_pred)
-        mse = mean_squared_error(y_test, y_pred)
+        r2 = r2_score(y_test_arr, y_pred, multioutput="uniform_average")
+        mae = mean_absolute_error(y_test_arr, y_pred, multioutput="uniform_average")
+        mse = mean_squared_error(y_test_arr, y_pred, multioutput="uniform_average")
         rmse = np.sqrt(mse)
         metrics = {"r2": r2, "mae": mae, "mse": mse, "rmse": rmse}
         _training_status[training_id].update({
@@ -191,7 +204,14 @@ def run_training(
             json.dump({"model_name": model_name, "hyperparams": params}, f, ensure_ascii=False)
         with open(results_dir / "metrics.json", "w", encoding="utf-8") as f:
             json.dump(metrics, f, ensure_ascii=False)
-        pred_df = pd.DataFrame({"actual": y_test.values, "predicted": y_pred})
+        if y_pred.ndim == 1:
+            pred_df = pd.DataFrame({"actual": y_test_arr, "predicted": y_pred})
+        else:
+            pred_cols = {}
+            for i, t in enumerate(target_columns):
+                pred_cols[f"actual_{t}"] = y_test_arr[:, i]
+                pred_cols[f"pred_{t}"] = y_pred[:, i]
+            pred_df = pd.DataFrame(pred_cols)
         pred_df.to_csv(results_dir / "predictions.csv", index=False)
         _training_status[training_id]["task_uuid"] = task_uuid
         _training_status[training_id]["feature_columns"] = feature_columns

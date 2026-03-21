@@ -260,18 +260,355 @@
     tc.innerHTML = '';
     columns.forEach(col => {
       const lf = document.createElement('label');
-      lf.innerHTML = '<input type="checkbox" class="feature-cb" value="' + escapeHtml(col) + '"> ' + escapeHtml(col);
+      lf.className = 'checkbox-pill';
+      lf.innerHTML = '<input type="checkbox" class="feature-cb" value="' + escapeHtml(col) + '"><span class="checkbox-pill-text">' + escapeHtml(col) + '</span>';
       fc.appendChild(lf);
       const lt = document.createElement('label');
-      lt.innerHTML = '<input type="checkbox" class="target-cb" value="' + escapeHtml(col) + '"> ' + escapeHtml(col);
+      lt.className = 'checkbox-pill';
+      lt.innerHTML = '<input type="checkbox" class="target-cb" value="' + escapeHtml(col) + '"><span class="checkbox-pill-text">' + escapeHtml(col) + '</span>';
       tc.appendChild(lt);
     });
+    qsAll('.feature-cb').forEach(cb => {
+      on(cb, 'change', function () {
+        if (!this.checked) return;
+        const v = this.value;
+        tc.querySelectorAll('.target-cb').forEach(t => {
+          if (t.value === v) t.checked = false;
+        });
+      });
+    });
+    qsAll('.target-cb').forEach(cb => {
+      on(cb, 'change', function () {
+        if (!this.checked) return;
+        const v = this.value;
+        fc.querySelectorAll('.feature-cb').forEach(f => {
+          if (f.value === v) f.checked = false;
+        });
+      });
+    });
+  }
+
+  /** multiIn/multiOut：本平台训练流程是否支持；multiOutNative：sklearn 是否原生多输出（否则为封装） */
+  const MODEL_INFO = {
+    linear_regression: {
+      title: '线性回归',
+      tags: ['回归', '速度快'],
+      multiIn: true,
+      multiOut: true,
+      multiOutNative: true,
+      summary: '假设目标与特征近似线性相关，训练极快，系数可解释，适合作为基线。',
+      note: '对异常值较敏感；若关系明显非线性，可换树模型或 MLP。'
+    },
+    ridge: {
+      title: '岭回归',
+      tags: ['回归', '防过拟合'],
+      multiIn: true,
+      multiOut: true,
+      multiOutNative: true,
+      summary: '在平方损失上增加 L2 正则，缓解特征相关或维数较高时的过拟合。',
+      note: '超参数 alpha 越大惩罚越强；可先试默认再调参。'
+    },
+    lasso: {
+      title: 'Lasso',
+      tags: ['回归', '特征选择'],
+      multiIn: true,
+      multiOut: true,
+      multiOutNative: true,
+      summary: 'L1 正则易使部分系数为 0，有一定变量筛选作用。',
+      note: '强相关特征下表现与岭回归不同；多输出时各目标独立建模。'
+    },
+    decision_tree: {
+      title: '决策树',
+      tags: ['非线性', '可解释'],
+      multiIn: true,
+      multiOut: true,
+      multiOutNative: true,
+      summary: '分段规则、易可视化；单棵树易过拟合，深度需控制。',
+      note: '数据量很小时谨慎加深 max_depth。'
+    },
+    random_forest: {
+      title: '随机森林',
+      tags: ['稳健', '泛化好'],
+      multiIn: true,
+      multiOut: true,
+      multiOutNative: true,
+      summary: '多棵决策树投票/平均，对噪声相对稳健，工业场景常用。',
+      note: '训练比单棵树慢；可观察特征重要性（若后续界面提供）。'
+    },
+    gradient_boosting: {
+      title: '梯度提升树',
+      tags: ['精度高', '非线性'],
+      multiIn: true,
+      multiOut: true,
+      multiOutNative: false,
+      summary: '串行拟合残差，精度常优于单棵决策树，适合表格数据。',
+      note: '训练时间较长；小样本注意过拟合。'
+    },
+    xgboost: {
+      title: 'XGBoost',
+      tags: ['表格强', '竞赛常用'],
+      multiIn: true,
+      multiOut: true,
+      multiOutNative: false,
+      summary: '高效梯度提升实现，适合中等以上样本量的结构化数据。',
+      note: '依赖已安装 xgboost；超参数较多时可后续调优。'
+    },
+    lightgbm: {
+      title: 'LightGBM',
+      tags: ['速度快', '大数据'],
+      multiIn: true,
+      multiOut: true,
+      multiOutNative: false,
+      summary: '基于直方图的分裂策略，训练快，内存占用相对友好。',
+      note: '依赖已安装 lightgbm；类别特征多时可优先考虑。'
+    },
+    svr: {
+      title: '支持向量回归 SVR',
+      tags: ['核方法', '中小数据'],
+      multiIn: true,
+      multiOut: true,
+      multiOutNative: false,
+      summary: '通过核函数处理非线性；对特征尺度敏感（训练前已标准化）。',
+      note: '样本很大时训练慢；更在意速度可换随机森林或 LightGBM。'
+    },
+    knn: {
+      title: 'K 近邻',
+      tags: ['非参数', '惰性学习'],
+      multiIn: true,
+      multiOut: true,
+      multiOutNative: false,
+      summary: '无显式训练阶段，预测依赖邻近样本；实现简单。',
+      note: '维数高时距离意义变弱；大数据集预测可能较慢。'
+    },
+    mlp: {
+      title: '多层感知机 MLP',
+      tags: ['神经网络', '非线性'],
+      multiIn: true,
+      multiOut: true,
+      multiOutNative: true,
+      summary: '小型全连接网络，可拟合较强非线性；需足够样本避免过拟合。',
+      note: '对随机种子与迭代次数敏感；小样本建议先试树模型。'
+    }
+  };
+
+  function modelIoSvgOk() {
+    return '<svg class="model-io-glyph model-io-glyph--ok" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>';
+  }
+
+  function modelIoSvgNo() {
+    return '<svg class="model-io-glyph model-io-glyph--no" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 2C6.47 2 2 6.47 2 12s4.47 10 10 10 10-4.47 10-10S17.53 2 12 2zm5 13.59L15.59 17 12 13.41 8.41 17 7 15.59 10.59 12 7 8.41 8.41 7 12 10.59 15.59 7 17 8.41 13.41 12 17 15.59 20.59 17 12 16.41 8.41 20.59 7 17 8.41 13.59 12z"/></svg>';
+  }
+
+  function modelIoStripHtml(info) {
+    const mi = info.multiIn !== false;
+    const mo = info.multiOut !== false;
+    const mimo = mi && mo;
+    const native = info.multiOutNative !== false;
+    const wrapTitle = '多输出由平台封装（MultiOutput）实现';
+    const ok = modelIoSvgOk();
+    const no = modelIoSvgNo();
+    const badgeWrap = mimo && !native
+      ? '<span class="model-io-badge" title="' + escapeHtml(wrapTitle) + '">封装</span>'
+      : '';
+    return (
+      '<div class="model-io-strip" role="group" aria-label="输入输出能力">' +
+      '<div class="model-io-caption">输入 / 输出</div>' +
+      '<div class="model-io-row">' +
+      '<span class="model-io-label">多输入 · 多输出</span>' +
+      '<span class="model-io-icons">' +
+      (mimo
+        ? '<span class="model-io-icon model-io-icon--yes" title="支持多列特征与多列目标">' + ok + '</span>' + badgeWrap
+        : '<span class="model-io-icon model-io-icon--no" title="当前训练流程不支持">' + no + '</span>') +
+      '</span></div>' +
+      '</div>'
+    );
+  }
+
+  function modelInfoHtml(name) {
+    const info = MODEL_INFO[name] || {
+      title: name,
+      tags: [],
+      multiIn: true,
+      multiOut: true,
+      multiOutNative: true,
+      summary: '请结合数据规模与业务可解释性选择模型。',
+      note: ''
+    };
+    const tags = (info.tags || []).map(t => '<span class="model-tag">' + escapeHtml(t) + '</span>').join('');
+    return (
+      '<div class="model-info-card">' +
+      '<div class="model-info-head"><strong class="model-info-title">' + escapeHtml(info.title) + '</strong>' +
+      '<span class="model-info-id">' + escapeHtml(name) + '</span></div>' +
+      (tags ? '<div class="model-info-tags">' + tags + '</div>' : '') +
+      modelIoStripHtml(info) +
+      '<dl class="model-info-dl">' +
+      '<dt>特点</dt><dd>' + escapeHtml(info.summary) + '</dd>' +
+      (info.note ? '<dt>提示</dt><dd>' + escapeHtml(info.note) + '</dd>' : '') +
+      '</dl></div>'
+    );
+  }
+
+  function setModelPickerAside(name) {
+    const hint = document.getElementById('modelPickerAsideHint');
+    const body = document.getElementById('modelPickerAsideBody');
+    if (!name) {
+      hint.classList.remove('hidden');
+      body.classList.add('hidden');
+      body.innerHTML = '';
+      return;
+    }
+    hint.classList.add('hidden');
+    body.classList.remove('hidden');
+    body.innerHTML = modelInfoHtml(name);
+  }
+
+  function clearModelPickerDropdownStyles(dd) {
+    if (!dd) return;
+    ['position', 'left', 'top', 'width', 'right', 'maxHeight', 'zIndex'].forEach(function (k) {
+      dd.style[k] = '';
+    });
+  }
+
+  /** 使用 fixed 定位，避免被 .content overflow 裁剪导致「点不开」 */
+  function positionModelPickerDropdown() {
+    const trigger = document.getElementById('modelPickerTrigger');
+    const dd = document.getElementById('modelPickerDropdown');
+    if (!trigger || !dd || dd.classList.contains('hidden')) return;
+    const r = trigger.getBoundingClientRect();
+    const margin = 10;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const minPanelW = 360;
+    const w = Math.min(Math.max(r.width, minPanelW), vw - margin * 2);
+    let left = r.left;
+    if (left + w > vw - margin) left = Math.max(margin, vw - margin - w);
+    const spaceBelow = vh - r.bottom - margin;
+    const maxH = Math.max(160, Math.min(320, Math.max(120, spaceBelow - 8)));
+    dd.style.position = 'fixed';
+    dd.style.left = left + 'px';
+    dd.style.top = (r.bottom + 6) + 'px';
+    dd.style.width = w + 'px';
+    dd.style.right = 'auto';
+    dd.style.zIndex = '300';
+    dd.style.maxHeight = maxH + 'px';
+  }
+
+  function closeModelPicker() {
+    const dd = document.getElementById('modelPickerDropdown');
+    const tr = document.getElementById('modelPickerTrigger');
+    if (!dd || !tr) return;
+    clearModelPickerDropdownStyles(dd);
+    dd.classList.add('hidden');
+    tr.setAttribute('aria-expanded', 'false');
+  }
+
+  function openModelPicker() {
+    const dd = document.getElementById('modelPickerDropdown');
+    const tr = document.getElementById('modelPickerTrigger');
+    if (!dd || !tr) return;
+    setModelPickerAside(null);
+    dd.classList.remove('hidden');
+    tr.setAttribute('aria-expanded', 'true');
+    requestAnimationFrame(function () {
+      positionModelPickerDropdown();
+      requestAnimationFrame(positionModelPickerDropdown);
+    });
+  }
+
+  function syncModelPickerFromSelect() {
+    const sel = document.getElementById('modelSelect');
+    const label = document.getElementById('modelPickerTriggerLabel');
+    const sub = document.getElementById('modelPickerTriggerSub');
+    const v = sel && sel.value;
+    if (label) label.textContent = v ? (MODEL_INFO[v] && MODEL_INFO[v].title ? MODEL_INFO[v].title + ' · ' + v : v) : '选择模型';
+    if (sub) sub.textContent = v ? '已选择 · 可重新展开更换' : '悬停列表项可查看适用场景';
+    qsAll('.model-picker-item').forEach(li => {
+      li.classList.toggle('active', li.dataset.name === v);
+    });
+  }
+
+  function initModelPicker() {
+    const picker = document.getElementById('modelPicker');
+    const trigger = document.getElementById('modelPickerTrigger');
+    const dd = document.getElementById('modelPickerDropdown');
+    const list = document.getElementById('modelPickerList');
+    if (!picker || !trigger || !dd || !list) return;
+    on(trigger, 'click', function (e) {
+      e.stopPropagation();
+      if (dd.classList.contains('hidden')) openModelPicker();
+      else closeModelPicker();
+    });
+    on(document, 'click', function () {
+      closeModelPicker();
+    });
+    on(picker, 'click', function (e) {
+      e.stopPropagation();
+    });
+    on(list, 'click', function (e) {
+      const li = e.target.closest('.model-picker-item');
+      if (!li || !li.dataset.name) return;
+      const sel = document.getElementById('modelSelect');
+      if (sel) {
+        sel.value = li.dataset.name;
+        syncModelPickerFromSelect();
+      }
+      closeModelPicker();
+    });
+    on(list, 'keydown', function (e) {
+      const li = e.target.closest('.model-picker-item');
+      if (!li || !li.dataset.name) return;
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      const sel = document.getElementById('modelSelect');
+      if (sel) {
+        sel.value = li.dataset.name;
+        syncModelPickerFromSelect();
+      }
+      closeModelPicker();
+    });
+    on(list, 'mouseover', function (e) {
+      const li = e.target.closest('.model-picker-item');
+      if (li && li.dataset.name) setModelPickerAside(li.dataset.name);
+    });
+    on(list, 'focusin', function (e) {
+      const li = e.target.closest('.model-picker-item');
+      if (li && li.dataset.name) setModelPickerAside(li.dataset.name);
+    });
+    on(dd, 'mouseleave', function () {
+      setModelPickerAside(null);
+    });
+    on(document, 'keydown', function (e) {
+      if (e.key !== 'Escape') return;
+      const open = document.getElementById('modelPickerDropdown');
+      if (open && !open.classList.contains('hidden')) closeModelPicker();
+    });
+    on(window, 'resize', function () {
+      const open = document.getElementById('modelPickerDropdown');
+      if (open && !open.classList.contains('hidden')) positionModelPickerDropdown();
+    });
+    document.addEventListener('scroll', function (e) {
+      const dd = document.getElementById('modelPickerDropdown');
+      if (!dd || dd.classList.contains('hidden')) return;
+      const t = e.target;
+      if (t && typeof t.closest === 'function' && t.closest('.model-picker-dropdown')) return;
+      closeModelPicker();
+    }, true);
   }
 
   async function loadModelsSelect() {
     const list = await fetchJson(API + '/training/models');
     const sel = document.getElementById('modelSelect');
     sel.innerHTML = '<option value="">选择模型</option>' + (list || []).map(m => '<option value="' + escapeHtml(m.name) + '">' + escapeHtml(m.name) + '</option>').join('');
+    const ul = document.getElementById('modelPickerList');
+    if (ul) {
+      ul.innerHTML = (list || []).map(m => {
+        const title = (MODEL_INFO[m.name] && MODEL_INFO[m.name].title) ? MODEL_INFO[m.name].title : m.name;
+        return '<li class="model-picker-item" role="option" tabindex="0" data-name="' + escapeHtml(m.name) + '">' +
+          '<span class="model-picker-item-title">' + escapeHtml(title) + '</span>' +
+          '<span class="model-picker-item-id">' + escapeHtml(m.name) + '</span></li>';
+      }).join('');
+    }
+    syncModelPickerFromSelect();
   }
 
   on(document.getElementById('btnStartTrain'), 'click', async function () {
@@ -845,6 +1182,7 @@
   }));
 
   initTheme();
+  initModelPicker();
   loadModelsSelect();
   showPage('analysis');
 })();
